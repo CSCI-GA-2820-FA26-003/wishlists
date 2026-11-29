@@ -65,6 +65,43 @@ If `make push` cannot find `cluster-registry`, the development container has los
 sudo bash -c "echo '127.0.0.1    cluster-registry' >> /etc/hosts"
 ```
 
+## CD Pipeline
+
+The `.tekton/` folder holds the Tekton pipeline that will deliver every change on `master` to OpenShift. For now `cd-pipeline` has one task, `git-clone`, which clones this repository into the shared workspace. Each pipeline story adds the next task: lint, unit tests, build, deploy and BDD tests.
+
+| File | Creates |
+| --- | --- |
+| `.tekton/workspace.yaml` | `pipeline-pvc`, the PersistentVolumeClaim that holds the shared workspace |
+| `.tekton/tasks.yaml` | The custom tasks from `lab-openshift`: `pylint`, `pytest-env`, `deploy-image`, `apply-manifests` and `behave` |
+| `.tekton/pipeline.yaml` | `cd-pipeline` and its parameters |
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `GIT_REPO` | `https://github.com/CSCI-GA-2820-FA26-003/wishlists.git` | Repository to clone |
+| `GIT_REF` | `master` | Branch, tag or commit to clone |
+| `APP_NAME` | `wishlists` | Name of the application |
+| `IMAGE_NAME` | `image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/wishlists:latest` | Image to build and deploy |
+
+Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`. Then create everything in the project:
+
+```bash
+oc apply -f .tekton/workspace.yaml
+oc apply -f .tekton/tasks.yaml
+oc apply -f .tekton/pipeline.yaml
+```
+
+Start a run with the `pipeline-pvc` workspace and follow its log:
+
+```bash
+tkn pipeline start cd-pipeline \
+  --workspace name=pipeline-workspace,claimName=pipeline-pvc \
+  --param IMAGE_NAME=image-registry.openshift-image-registry.svc:5000/$(oc project -q)/wishlists:$(git rev-parse --short origin/master) \
+  --use-param-defaults \
+  --showlog
+```
+
+Pass `IMAGE_NAME` with a new tag on every manual run, such as the short commit SHA above. A Deployment only rolls out when its image reference changes, so a second run with the default `latest` tag would build a new image and deploy nothing. `tkn pipelinerun list` shows past runs, and `tkn pipelinerun logs --last` shows the log of the latest one.
+
 ## Tests and Code Checks
 
 Run all tests:
@@ -300,6 +337,7 @@ A number too large for the database's 32-bit integer columns is not a server err
 | `.devcontainer/` | Development container and PostgreSQL configuration |
 | `Dockerfile` | Production image for the service |
 | `k8s/` | Kubernetes manifests for the service, with PostgreSQL in `k8s/postgres/` |
+| `.tekton/` | Tekton CD pipeline for OpenShift, its custom tasks and the workspace claim |
 | `Makefile` | Development commands |
 
 ## License

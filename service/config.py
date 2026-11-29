@@ -21,3 +21,6 @@ SQLALCHEMY_TRACK_MODIFICATIONS = False
 # Secret for session management
 SECRET_KEY = os.getenv("SECRET_KEY", "sup3r-s3cr3t")
 LOGGING_LEVEL = logging.INFO
+
+# Keep Flask-RESTX from appending its own hint to the message of a 404
+RESTX_ERROR_404_HELP = False

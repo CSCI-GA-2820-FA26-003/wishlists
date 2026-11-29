@@ -1,8 +1,8 @@
 $(function () {
 
-    // Base path of the Wishlists REST API. Sprint 4 moves it under /api,
-    // so every call below builds its URL from this one constant.
-    const BASE_URL = "/wishlists";
+    // Base path of the Wishlists REST API. Every call below builds its URL
+    // from this one constant.
+    const BASE_URL = "/api/wishlists";
 
     // ****************************************
     //  U T I L I T Y   F U N C T I O N S

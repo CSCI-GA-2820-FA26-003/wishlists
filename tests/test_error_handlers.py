@@ -158,3 +158,58 @@ class TestErrorHandlers(TestCase):
         self.assertNotIn("secret", body)
         self.assertNotIn("Traceback", body)
         self.assertNotIn("RuntimeError", body)
+
+    ######################################################################
+    #  T H E   S A M E   E R R O R S   F R O M   T H E   A P I
+    ######################################################################
+
+    def test_api_not_found(self):
+        """It should return a JSON 404 from /api itself, which has no page"""
+        resp = self.client.get("/api")
+        self.assert_json_error(resp, status.HTTP_404_NOT_FOUND, "Not Found")
+
+    def test_api_method_not_allowed(self):
+        """It should return a JSON 405 with an Allow header from an API route"""
+        resp = self.client.patch("/api/wishlists")
+        self.assert_json_error(
+            resp, status.HTTP_405_METHOD_NOT_ALLOWED, "Method not Allowed"
+        )
+        self.assertIn("GET", resp.headers["Allow"])
+        self.assertIn("POST", resp.headers["Allow"])
+
+    def test_api_wrong_content_type(self):
+        """It should return a JSON 415 from an API route"""
+        resp = self.client.post(
+            "/api/wishlists", data="hello", content_type="text/plain"
+        )
+        data = self.assert_json_error(
+            resp, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"
+        )
+        self.assertIn("Content-Type must be application/json", data["message"])
+
+    def test_api_invalid_json(self):
+        """It should return a JSON 400 from an API route for a body that is not JSON"""
+        resp = self.client.post(
+            "/api/wishlists", data="{not valid json", content_type="application/json"
+        )
+        self.assert_json_error(resp, status.HTTP_400_BAD_REQUEST, "Bad Request")
+
+    def test_api_data_validation_error(self):
+        """It should return a JSON 400 from an API route for data the model rejects"""
+        resp = self.client.post("/api/wishlists", json={"customer_id": 123})
+        data = self.assert_json_error(resp, status.HTTP_400_BAD_REQUEST, "Bad Request")
+        self.assertIn("name", data["message"])
+
+    def test_api_internal_server_error(self):
+        """It should return a JSON 500 from an API route without leaking details"""
+        with patch.dict(app.config, {"PROPAGATE_EXCEPTIONS": False}):
+            with patch(
+                "service.routes.Wishlist.all",
+                side_effect=RuntimeError("secret database password"),
+            ):
+                resp = self.client.get("/api/wishlists")
+        data = self.assert_json_error(
+            resp, status.HTTP_500_INTERNAL_SERVER_ERROR, "Internal Server Error"
+        )
+        self.assertEqual(data["message"], "Something went wrong")
+        self.assertNotIn("secret", resp.get_data(as_text=True))

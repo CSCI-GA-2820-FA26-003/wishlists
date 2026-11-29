@@ -32,7 +32,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
         db.session.commit()
         self.wishlist = WishlistFactory()
         self.wishlist.create()
-        self.url = f"/wishlists/{self.wishlist.id}/items"
+        self.url = f"/api/wishlists/{self.wishlist.id}/items"
 
     def tearDown(self):
         db.session.remove()
@@ -84,7 +84,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
         item.create()
         item_id = item.id
         expected = item.serialize()
-        for url in (f"{self.url}/0/purchase", f"/wishlists/0/items/{item_id}/purchase"):
+        for url in (f"{self.url}/0/purchase", f"/api/wishlists/0/items/{item_id}/purchase"):
             with self.subTest(url=url):
                 response = self.client.put(url)
                 self.assertEqual(response.status_code, 404)
@@ -133,7 +133,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_read_item_missing(self):
         """It should return JSON 404 for a missing item or parent."""
-        for url in (f"{self.url}/0", "/wishlists/0/items/0"):
+        for url in (f"{self.url}/0", "/api/wishlists/0/items/0"):
             with self.subTest(url=url):
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 404)
@@ -173,7 +173,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_create_item_missing_wishlist(self):
         """It should return JSON 404 when the parent does not exist."""
-        response = self.client.post("/wishlists/0/items", json={"product_id": 10})
+        response = self.client.post("/api/wishlists/0/items", json={"product_id": 10})
         self.assertEqual(response.status_code, 404)
         self.assertIn("Wishlist", response.get_json()["message"])
         self.assertEqual(Item.all(), [])
@@ -241,7 +241,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_list_items_keeps_id_order(self):
         """It should keep items in id order after the first one is purchased."""
-        wishlist_url = f"/wishlists/{self.wishlist.id}"
+        wishlist_url = f"/api/wishlists/{self.wishlist.id}"
         ids = []
         for _ in range(2):
             item = ItemFactory(wishlist=self.wishlist)
@@ -265,7 +265,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_list_items_missing_wishlist(self):
         """It should distinguish a missing wishlist from an empty one."""
-        response = self.client.get("/wishlists/0/items")
+        response = self.client.get("/api/wishlists/0/items")
         self.assertEqual(response.status_code, 404)
         self.assertIn("Wishlist", response.get_json()["message"])
 
@@ -344,7 +344,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_update_item_missing(self):
         """It should return JSON 404 for a missing item or parent."""
-        for url in (f"{self.url}/0", "/wishlists/0/items/0"):
+        for url in (f"{self.url}/0", "/api/wishlists/0/items/0"):
             with self.subTest(url=url):
                 response = self.client.put(url, json={"product_id": 20})
                 self.assertEqual(response.status_code, 404)
@@ -444,7 +444,7 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_delete_item_missing_wishlist(self):
         """It should still return JSON 404 for a missing parent."""
-        response = self.client.delete("/wishlists/0/items/0")
+        response = self.client.delete("/api/wishlists/0/items/0")
         self.assertEqual(response.status_code, 404)
         self.assertTrue(response.is_json)
 
@@ -479,16 +479,16 @@ class TestItemRoutes(TestCase):  # pylint: disable=too-many-public-methods
         expected = item.serialize()
         body = {"product_id": 20}
         cases = (
-            ("get", f"/wishlists/{TOO_BIG}/items", None, 404),
-            ("post", f"/wishlists/{TOO_BIG}/items", body, 404),
+            ("get", f"/api/wishlists/{TOO_BIG}/items", None, 404),
+            ("post", f"/api/wishlists/{TOO_BIG}/items", body, 404),
             ("get", f"{self.url}/{TOO_BIG}", None, 404),
-            ("get", f"/wishlists/{TOO_BIG}/items/{item_id}", None, 404),
+            ("get", f"/api/wishlists/{TOO_BIG}/items/{item_id}", None, 404),
             ("put", f"{self.url}/{TOO_BIG}", body, 404),
-            ("put", f"/wishlists/{TOO_BIG}/items/{item_id}", body, 404),
+            ("put", f"/api/wishlists/{TOO_BIG}/items/{item_id}", body, 404),
             ("put", f"{self.url}/{TOO_BIG}/purchase", None, 404),
-            ("put", f"/wishlists/{TOO_BIG}/items/{item_id}/purchase", None, 404),
+            ("put", f"/api/wishlists/{TOO_BIG}/items/{item_id}/purchase", None, 404),
             ("delete", f"{self.url}/{TOO_BIG}", None, 204),
-            ("delete", f"/wishlists/{TOO_BIG}/items/{item_id}", None, 404),
+            ("delete", f"/api/wishlists/{TOO_BIG}/items/{item_id}", None, 404),
         )
         for method, url, json_body, expected_status in cases:
             with self.subTest(method=method, url=url):

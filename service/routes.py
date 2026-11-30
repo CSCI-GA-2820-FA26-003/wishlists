@@ -40,7 +40,7 @@ PUT /api/wishlists/{wishlist_id}/items/{item_id}/purchase - Marks the Item as pu
 
 from flask import jsonify, request, abort
 from flask import current_app as app  # Import Flask application
-from flask_restx import Api, Resource
+from flask_restx import Api, Resource, fields
 from service.models import Wishlist, Item
 from service.common import status  # HTTP Status Codes
 
@@ -57,6 +57,48 @@ api = Api(
     doc="/apidocs/",
     prefix="/api",
 )
+
+
+create_item_model = api.model(
+    "Create Item",
+    {
+        "product_id": fields.Integer(required=True, description="ID of the product to add"),
+        "note": fields.String(max_length=255, description="Optional note about the item"),
+    },
+)
+
+item_model = api.inherit(
+    "Item",
+    create_item_model,
+    {
+        "id": fields.Integer(readonly=True, description="ID assigned to the item"),
+        "wishlist_id": fields.Integer(readonly=True, description="ID of the wishlist that owns the item"),
+        "purchased": fields.Boolean(readonly=True, description="Whether the item has been marked as purchased"),
+    },
+)
+
+create_wishlist_model = api.model(
+    "Create Wishlist",
+    {
+        "name": fields.String(required=True, max_length=63, description="Name of the wishlist", example="Birthday"),
+        "customer_id": fields.Integer(required=True, description="ID of the customer who owns the wishlist", example=1),
+    },
+)
+
+wishlist_model = api.inherit(
+    "Wishlist",
+    create_wishlist_model,
+    {
+        "id": fields.Integer(readonly=True, description="ID assigned to the wishlist"),
+        "items": fields.List(fields.Nested(item_model), readonly=True, description="Items in the wishlist"),
+    },
+)
+
+wishlist_filters = api.parser()
+wishlist_filters.add_argument(
+    "customer_id", type=int, location="args", help="Filter by customer ID. Takes precedence over name."
+)
+wishlist_filters.add_argument("name", type=str, location="args", help="Filter by exact wishlist name.")
 
 
 ######################################################################
@@ -105,6 +147,7 @@ def check_content_type(content_type):
 #  PATH: /wishlists/{wishlist_id}
 ######################################################################
 @api.route("/wishlists/<int:wishlist_id>")
+@api.param("wishlist_id", "ID of the wishlist")
 class WishlistResource(Resource):
     """
     WishlistResource class
@@ -118,6 +161,10 @@ class WishlistResource(Resource):
     # ------------------------------------------------------------------
     # READ A WISHLIST
     # ------------------------------------------------------------------
+    @api.doc("get_wishlist")
+    @api.marshal_with(wishlist_model)
+    @api.response(404, "Wishlist not found")
+    @api.response(500, "Internal server error")
     def get(self, wishlist_id):
         """
         Retrieve a single Wishlist
@@ -139,6 +186,13 @@ class WishlistResource(Resource):
     # ------------------------------------------------------------------
     # UPDATE AN EXISTING WISHLIST
     # ------------------------------------------------------------------
+    @api.doc("update_wishlist")
+    @api.expect(create_wishlist_model)
+    @api.marshal_with(wishlist_model)
+    @api.response(400, "Invalid request")
+    @api.response(404, "Wishlist not found")
+    @api.response(415, "Unsupported media type")
+    @api.response(500, "Internal server error")
     def put(self, wishlist_id):
         """
         Update a Wishlist
@@ -174,6 +228,10 @@ class WishlistResource(Resource):
     # ------------------------------------------------------------------
     # DELETE A WISHLIST
     # ------------------------------------------------------------------
+    @api.doc("delete_wishlist")
+    @api.response(204, "Deleted")
+    @api.response(400, "Wishlist could not be deleted")
+    @api.response(500, "Internal server error")
     def delete(self, wishlist_id):
         """
         Delete a Wishlist
@@ -197,6 +255,11 @@ class WishlistCollection(Resource):
     # ------------------------------------------------------------------
     # LIST ALL WISHLISTS
     # ------------------------------------------------------------------
+    @api.doc("list_wishlists")
+    @api.expect(wishlist_filters)
+    @api.marshal_list_with(wishlist_model)
+    @api.response(400, "customer_id must be an integer")
+    @api.response(500, "Internal server error")
     def get(self):
         """
         List Wishlists
@@ -225,6 +288,13 @@ class WishlistCollection(Resource):
     # ------------------------------------------------------------------
     # ADD A NEW WISHLIST
     # ------------------------------------------------------------------
+    @api.doc("create_wishlist")
+    @api.expect(create_wishlist_model)
+    @api.response(201, "Created", wishlist_model, headers={"Location": "URL of the new resource"})
+    @api.marshal_with(wishlist_model, code=201)
+    @api.response(400, "Invalid request")
+    @api.response(415, "Unsupported media type")
+    @api.response(500, "Internal server error")
     def post(self):
         """
         Create a Wishlist
@@ -256,6 +326,8 @@ class WishlistCollection(Resource):
 #  PATH: /wishlists/{wishlist_id}/items/{item_id}
 ######################################################################
 @api.route("/wishlists/<int:wishlist_id>/items/<int:item_id>")
+@api.param("wishlist_id", "ID of the wishlist")
+@api.param("item_id", "ID of the item")
 class ItemResource(Resource):
     """
     ItemResource class
@@ -269,6 +341,10 @@ class ItemResource(Resource):
     # ------------------------------------------------------------------
     # READ AN ITEM
     # ------------------------------------------------------------------
+    @api.doc("get_item")
+    @api.marshal_with(item_model)
+    @api.response(404, "Wishlist or item not found")
+    @api.response(500, "Internal server error")
     def get(self, wishlist_id, item_id):
         """
         Retrieve a single Item
@@ -286,6 +362,13 @@ class ItemResource(Resource):
     # ------------------------------------------------------------------
     # UPDATE AN ITEM
     # ------------------------------------------------------------------
+    @api.doc("update_item")
+    @api.expect(create_item_model)
+    @api.marshal_with(item_model)
+    @api.response(400, "Invalid request")
+    @api.response(404, "Wishlist or item not found")
+    @api.response(415, "Unsupported media type")
+    @api.response(500, "Internal server error")
     def put(self, wishlist_id, item_id):
         """
         Update an Item
@@ -306,6 +389,11 @@ class ItemResource(Resource):
     # ------------------------------------------------------------------
     # DELETE AN ITEM
     # ------------------------------------------------------------------
+    @api.doc("delete_item")
+    @api.response(204, "Deleted")
+    @api.response(400, "Item could not be deleted")
+    @api.response(404, "Wishlist or item not found")
+    @api.response(500, "Internal server error")
     def delete(self, wishlist_id, item_id):
         """
         Delete an Item
@@ -328,12 +416,17 @@ class ItemResource(Resource):
 #  PATH: /wishlists/{wishlist_id}/items
 ######################################################################
 @api.route("/wishlists/<int:wishlist_id>/items")
+@api.param("wishlist_id", "ID of the wishlist")
 class ItemCollection(Resource):
     """Handles all interactions with the collection of Items of a Wishlist"""
 
     # ------------------------------------------------------------------
     # LIST ITEMS IN A WISHLIST
     # ------------------------------------------------------------------
+    @api.doc("list_items")
+    @api.marshal_list_with(item_model)
+    @api.response(404, "Wishlist not found")
+    @api.response(500, "Internal server error")
     def get(self, wishlist_id):
         """
         List the Items of a Wishlist
@@ -349,6 +442,14 @@ class ItemCollection(Resource):
     # ------------------------------------------------------------------
     # ADD AN ITEM
     # ------------------------------------------------------------------
+    @api.doc("create_item")
+    @api.expect(create_item_model)
+    @api.response(201, "Created", item_model, headers={"Location": "URL of the new resource"})
+    @api.marshal_with(item_model, code=201)
+    @api.response(400, "Invalid request")
+    @api.response(404, "Wishlist not found")
+    @api.response(415, "Unsupported media type")
+    @api.response(500, "Internal server error")
     def post(self, wishlist_id):
         """
         Add an Item to a Wishlist
@@ -373,12 +474,19 @@ class ItemCollection(Resource):
 #  PATH: /wishlists/{wishlist_id}/items/{item_id}/purchase
 ######################################################################
 @api.route("/wishlists/<int:wishlist_id>/items/<int:item_id>/purchase")
+@api.param("wishlist_id", "ID of the wishlist")
+@api.param("item_id", "ID of the item")
 class PurchaseResource(Resource):
     """Purchase action on an Item"""
 
     # ------------------------------------------------------------------
     # PURCHASE AN ITEM
     # ------------------------------------------------------------------
+    @api.doc("purchase_item")
+    @api.marshal_with(item_model)
+    @api.response(400, "Item could not be saved")
+    @api.response(404, "Wishlist or item not found")
+    @api.response(500, "Internal server error")
     def put(self, wishlist_id, item_id):
         """
         Purchase an Item

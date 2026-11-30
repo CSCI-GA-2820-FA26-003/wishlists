@@ -24,3 +24,10 @@ LOGGING_LEVEL = logging.INFO
 
 # Keep Flask-RESTX from appending its own hint to the message of a 404
 RESTX_ERROR_404_HELP = False
+
+# List endpoint summaries when Swagger UI opens.
+SWAGGER_UI_DOC_EXPANSION = "list"
+
+# Keep the existing response fields fixed when marshalling API responses.
+RESTX_MASK_HEADER = ""
+RESTX_MASK_SWAGGER = False

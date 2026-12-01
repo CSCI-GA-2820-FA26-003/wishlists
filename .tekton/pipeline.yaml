@@ -1,0 +1,59 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: cd-pipeline
+spec:
+  description: >-
+    Delivers the wishlists service to OpenShift. It clones the repository
+    into the shared workspace, and each pipeline story adds the next task:
+    lint, unit tests, build, deploy and BDD tests.
+  params:
+    - name: GIT_REPO
+      description: The URL of the git repository to clone
+      type: string
+      default: https://github.com/CSCI-GA-2820-FA26-003/wishlists.git
+    - name: GIT_REF
+      description: The branch, tag or commit to clone
+      type: string
+      default: master
+    - name: APP_NAME
+      description: The name of the application
+      type: string
+      default: wishlists
+    - name: IMAGE_NAME
+      description: The image to build and deploy, with a new tag for every run
+      type: string
+      default: image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/wishlists:latest
+  workspaces:
+    - name: pipeline-workspace
+      description: Holds the cloned repository for the tasks that follow
+  tasks:
+    - name: git-clone
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines
+      params:
+        - name: URL
+          value: $(params.GIT_REPO)
+        - name: REVISION
+          value: $(params.GIT_REF)
+        - name: DELETE_EXISTING
+          value: "true"
+      workspaces:
+        - name: output
+          workspace: pipeline-workspace
+    - name: pytest-env
+      taskRef:
+        kind: Task
+        name: pytest-env
+      runAfter:
+        - git-clone
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace

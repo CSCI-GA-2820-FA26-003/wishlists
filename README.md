@@ -31,7 +31,7 @@ The setup installs the Python dependencies and starts PostgreSQL in a separate c
 honcho start
 ```
 
-Open <http://localhost:8080/>. The root URL opens the administration web page, which calls the REST API described below. The API itself starts at `/wishlists`. If VS Code forwards a different local port, use the address in the Ports tab. Stop the server with `Ctrl+C`.
+Open <http://localhost:8080/>. The root URL opens the administration web page, which calls the REST API described below. The API itself starts at `/api/wishlists`. If VS Code forwards a different local port, use the address in the Ports tab. Stop the server with `Ctrl+C`.
 
 ## Running in Kubernetes
 
@@ -54,7 +54,7 @@ The service is then reachable through the ingress at <http://localhost:8080/>:
 
 ```bash
 curl -i http://localhost:8080/health
-curl -i http://localhost:8080/wishlists
+curl -i http://localhost:8080/api/wishlists
 ```
 
 `k8s/postgres/` runs PostgreSQL as a StatefulSet with a persistent volume, and its `postgres-creds` Secret holds the `DATABASE_URI` the service reads. The service waits for the database before it starts, and Kubernetes checks it through `/health`. Remove the cluster with `make cluster-rm`.
@@ -64,6 +64,62 @@ If `make push` cannot find `cluster-registry`, the development container has los
 ```bash
 sudo bash -c "echo '127.0.0.1    cluster-registry' >> /etc/hosts"
 ```
+
+## Deploying to OpenShift
+
+Each teammate deploys to their own OpenShift project. Log in first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. Check that you are in your project:
+
+```bash
+oc whoami
+oc project -q    # should print <your-username>-dev
+```
+
+PostgreSQL is deployed by hand, not by the pipeline, using the same manifests as the local cluster:
+
+```bash
+oc apply -f k8s/postgres
+oc get pods      # wait until postgres-0 is 1/1 Running
+oc exec postgres-0 -- psql -U postgres -c '\l'    # lists the wishlists database
+```
+
+The pipeline's deploy task expects PostgreSQL to be running already, because the service waits for the database before it starts.
+
+## CD Pipeline
+
+The `.tekton/` folder holds the Tekton pipeline that will deliver every change on `master` to OpenShift. For now `cd-pipeline` has one task, `git-clone`, which clones this repository into the shared workspace. Each pipeline story adds the next task: lint, unit tests, build, deploy and BDD tests.
+
+| File | Creates |
+| --- | --- |
+| `.tekton/workspace.yaml` | `pipeline-pvc`, the PersistentVolumeClaim that holds the shared workspace |
+| `.tekton/tasks.yaml` | The custom tasks from `lab-openshift`: `pylint`, `pytest-env`, `deploy-image`, `apply-manifests` and `behave` |
+| `.tekton/pipeline.yaml` | `cd-pipeline` and its parameters |
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `GIT_REPO` | `https://github.com/CSCI-GA-2820-FA26-003/wishlists.git` | Repository to clone |
+| `GIT_REF` | `master` | Branch, tag or commit to clone |
+| `APP_NAME` | `wishlists` | Name of the application |
+| `IMAGE_NAME` | `image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/wishlists:latest` | Image to build and deploy |
+
+Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`. Then create everything in the project:
+
+```bash
+oc apply -f .tekton/workspace.yaml
+oc apply -f .tekton/tasks.yaml
+oc apply -f .tekton/pipeline.yaml
+```
+
+Start a run with the `pipeline-pvc` workspace and follow its log:
+
+```bash
+tkn pipeline start cd-pipeline \
+  --workspace name=pipeline-workspace,claimName=pipeline-pvc \
+  --param IMAGE_NAME=image-registry.openshift-image-registry.svc:5000/$(oc project -q)/wishlists:$(git rev-parse --short origin/master) \
+  --use-param-defaults \
+  --showlog
+```
+
+Pass `IMAGE_NAME` with a new tag on every manual run, such as the short commit SHA above. A Deployment only rolls out when its image reference changes, so a second run with the default `latest` tag would build a new image and deploy nothing. `tkn pipelinerun list` shows past runs, and `tkn pipelinerun logs --last` shows the log of the latest one.
 
 ## Tests and Code Checks
 
@@ -123,17 +179,17 @@ Every response with a body is JSON; successful `DELETE` requests return `204 No 
 | --- | --- | --- | --- |
 | GET | `/` | Administration web page (HTML) | `200 OK` |
 | GET | `/health` | Application health: `{"status": "OK"}` | `200 OK` |
-| GET | `/wishlists` | List wishlists, optionally filtered by `customer_id` or `name` | `200 OK` |
-| POST | `/wishlists` | Create a wishlist | `201 Created` + `Location` header |
-| GET | `/wishlists/{id}` | Read one wishlist with its items | `200 OK` |
-| PUT | `/wishlists/{id}` | Update a wishlist's name and customer | `200 OK` |
-| DELETE | `/wishlists/{id}` | Delete a wishlist and its items | `204 No Content` |
-| POST | `/wishlists/{id}/items` | Add an item | `201 Created` + `Location` header |
-| GET | `/wishlists/{id}/items/{item_id}` | Read an item | `200 OK` |
-| GET | `/wishlists/{id}/items` | List items in a wishlist | `200 OK` |
-| PUT | `/wishlists/{id}/items/{item_id}` | Update an item | `200 OK` |
-| PUT | `/wishlists/{id}/items/{item_id}/purchase` | Mark an item as purchased | `200 OK` |
-| DELETE | `/wishlists/{id}/items/{item_id}` | Delete an item | `204 No Content` |
+| GET | `/api/wishlists` | List wishlists, optionally filtered by `customer_id` or `name` | `200 OK` |
+| POST | `/api/wishlists` | Create a wishlist | `201 Created` + `Location` header |
+| GET | `/api/wishlists/{id}` | Read one wishlist with its items | `200 OK` |
+| PUT | `/api/wishlists/{id}` | Update a wishlist's name and customer | `200 OK` |
+| DELETE | `/api/wishlists/{id}` | Delete a wishlist and its items | `204 No Content` |
+| POST | `/api/wishlists/{id}/items` | Add an item | `201 Created` + `Location` header |
+| GET | `/api/wishlists/{id}/items/{item_id}` | Read an item | `200 OK` |
+| GET | `/api/wishlists/{id}/items` | List items in a wishlist | `200 OK` |
+| PUT | `/api/wishlists/{id}/items/{item_id}` | Update an item | `200 OK` |
+| PUT | `/api/wishlists/{id}/items/{item_id}/purchase` | Mark an item as purchased | `200 OK` |
+| DELETE | `/api/wishlists/{id}/items/{item_id}` | Delete an item | `204 No Content` |
 
 ### Wishlist JSON
 
@@ -159,7 +215,7 @@ Every response with a body is JSON; successful `DELETE` requests return `204 No 
 
 Returns the administration web page as HTML, not JSON. Every other endpoint returns JSON.
 
-### GET /wishlists
+### GET /api/wishlists
 
 Returns a JSON array of wishlists ordered by id, each in the format above. Returns `[]` when there are none.
 
@@ -171,44 +227,44 @@ Optional query parameters:
 If both are given, `customer_id` is used and `name` is ignored. A query with no match returns `200 OK` with `[]`.
 
 ```bash
-curl -i http://localhost:8080/wishlists
-curl -i "http://localhost:8080/wishlists?customer_id=1"
-curl -i "http://localhost:8080/wishlists?name=Birthday"
+curl -i http://localhost:8080/api/wishlists
+curl -i "http://localhost:8080/api/wishlists?customer_id=1"
+curl -i "http://localhost:8080/api/wishlists?name=Birthday"
 ```
 
 - `400 Bad Request`: `customer_id` is not an integer.
 
-### POST /wishlists
+### POST /api/wishlists
 
 Creates an empty wishlist. The body needs `name` and `customer_id`. `items` may be omitted or sent as `[]`.
 
 ```bash
-curl -i -X POST http://localhost:8080/wishlists \
+curl -i -X POST http://localhost:8080/api/wishlists \
   -H 'Content-Type: application/json' \
   -d '{"name": "Birthday", "customer_id": 123}'
 ```
 
-Returns `201 Created` with the new wishlist in the body and a `Location` header pointing to it, for example `http://localhost:8080/wishlists/7`.
+Returns `201 Created` with the new wishlist in the body and a `Location` header pointing to it, for example `http://localhost:8080/api/wishlists/7`.
 
 - `400 Bad Request`: missing or invalid `name` or `customer_id` (including a `name` longer than 63 characters), or a non-empty `items` list.
 - `415 Unsupported Media Type`: the request is not JSON.
 
-### GET /wishlists/{id}
+### GET /api/wishlists/{id}
 
 ```bash
-curl -i http://localhost:8080/wishlists/7
+curl -i http://localhost:8080/api/wishlists/7
 ```
 
 Returns `200 OK` with the wishlist and its items, ordered by item id.
 
 - `404 Not Found`: no wishlist with that id.
 
-### PUT /wishlists/{id}
+### PUT /api/wishlists/{id}
 
 Updates `name` and `customer_id`. An `id` or `items` in the body is ignored; items are managed through their own endpoints.
 
 ```bash
-curl -i -X PUT http://localhost:8080/wishlists/7 \
+curl -i -X PUT http://localhost:8080/api/wishlists/7 \
   -H 'Content-Type: application/json' \
   -d '{"name": "2026 Birthday Wishlist", "customer_id": 123}'
 ```
@@ -219,10 +275,10 @@ Returns `200 OK` with the updated wishlist.
 - `404 Not Found`: no wishlist with that id.
 - `415 Unsupported Media Type`: the request is not JSON.
 
-### DELETE /wishlists/{id}
+### DELETE /api/wishlists/{id}
 
 ```bash
-curl -i -X DELETE http://localhost:8080/wishlists/7
+curl -i -X DELETE http://localhost:8080/api/wishlists/7
 ```
 
 Returns `204 No Content` with an empty body and deletes the wishlist's items with it. Deleting an id that does not exist also returns `204`, so the call is idempotent.
@@ -231,11 +287,11 @@ Returns `204 No Content` with an empty body and deletes the wishlist's items wit
 
 An item belongs to one wishlist. `product_id` must be a 32-bit integer; `note` is an optional string of at most 255 characters, or null. The service stores the product ID but does not check a separate product catalog. `purchased` is a boolean that starts as `false`. Body fields `id`, `wishlist_id` and `purchased` are ignored on create and update; `purchased` only changes through the purchase action.
 
-Use the wishlist ID returned by `POST /wishlists`, then add an item:
+Use the wishlist ID returned by `POST /api/wishlists`, then add an item:
 
 ```bash
 WISHLIST_ID=7  # Replace with the ID returned by your request
-curl -i -X POST http://localhost:8080/wishlists/$WISHLIST_ID/items \
+curl -i -X POST http://localhost:8080/api/wishlists/$WISHLIST_ID/items \
   -H 'Content-Type: application/json' \
   -d '{"product_id": 456, "note": "red one"}'
 ```
@@ -244,14 +300,14 @@ This returns `201` with the saved item and its URL in `Location`. Use the return
 
 ```bash
 ITEM_ID=1  # Replace with the new item ID
-curl -i http://localhost:8080/wishlists/$WISHLIST_ID/items/$ITEM_ID
-curl -i http://localhost:8080/wishlists/$WISHLIST_ID/items
+curl -i http://localhost:8080/api/wishlists/$WISHLIST_ID/items/$ITEM_ID
+curl -i http://localhost:8080/api/wishlists/$WISHLIST_ID/items
 
-curl -i -X PUT http://localhost:8080/wishlists/$WISHLIST_ID/items/$ITEM_ID \
+curl -i -X PUT http://localhost:8080/api/wishlists/$WISHLIST_ID/items/$ITEM_ID \
   -H 'Content-Type: application/json' \
   -d '{"product_id": 456, "note": "blue one instead"}'
 
-curl -i -X DELETE http://localhost:8080/wishlists/$WISHLIST_ID/items/$ITEM_ID
+curl -i -X DELETE http://localhost:8080/api/wishlists/$WISHLIST_ID/items/$ITEM_ID
 ```
 
 Read and update return the item JSON. List returns an array ordered by item id, or `[]` for an empty wishlist. `PUT` requires `product_id`; omitting `note` clears it. Deleting an item leaves its wishlist and the other items unchanged.
@@ -267,7 +323,7 @@ Deleting a missing or already deleted item returns `204` with no body, as long a
 To mark an existing item as purchased:
 
 ```bash
-curl -i -X PUT http://localhost:8080/wishlists/$WISHLIST_ID/items/$ITEM_ID/purchase
+curl -i -X PUT http://localhost:8080/api/wishlists/$WISHLIST_ID/items/$ITEM_ID/purchase
 ```
 
 No body or `Content-Type` header is needed. The response is `200 OK` with the
@@ -300,6 +356,7 @@ A number too large for the database's 32-bit integer columns is not a server err
 | `.devcontainer/` | Development container and PostgreSQL configuration |
 | `Dockerfile` | Production image for the service |
 | `k8s/` | Kubernetes manifests for the service, with PostgreSQL in `k8s/postgres/` |
+| `.tekton/` | Tekton CD pipeline for OpenShift, its custom tasks and the workspace claim |
 | `Makefile` | Development commands |
 
 ## License

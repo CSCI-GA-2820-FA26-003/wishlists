@@ -103,11 +103,50 @@ class TestWishlistService(TestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.get_json(), {"status": "OK"})
 
+    ######################################################################
+    #  A P I   P R E F I X   A N D   D O C U M E N T A T I O N
+    ######################################################################
+
+    def test_old_paths_are_not_found(self):
+        """It should return 404 on the paths the API had before it moved under /api"""
+        wishlist = WishlistFactory()
+        wishlist.create()
+        for path in ("/wishlists", f"/wishlists/{wishlist.id}", f"/wishlists/{wishlist.id}/items"):
+            with self.subTest(path=path):
+                resp = self.client.get(path)
+                self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
+                self.assertEqual(resp.content_type, "application/json")
+
+    def test_api_docs_page(self):
+        """It should serve the Swagger documentation page at /apidocs/"""
+        resp = self.client.get("/apidocs/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn("text/html", resp.content_type)
+        self.assertIn(b"swagger-ui", resp.data)
+        self.assertIn(b"/api/swagger.json", resp.data)
+
+    def test_swagger_document_lists_every_endpoint(self):
+        """It should describe every endpoint of the API under /api"""
+        resp = self.client.get("/api/swagger.json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        document = resp.get_json()
+        self.assertEqual(document["basePath"], "/api")
+        self.assertEqual(
+            sorted(document["paths"]),
+            [
+                "/wishlists",
+                "/wishlists/{wishlist_id}",
+                "/wishlists/{wishlist_id}/items",
+                "/wishlists/{wishlist_id}/items/{item_id}",
+                "/wishlists/{wishlist_id}/items/{item_id}/purchase",
+            ],
+        )
+
     def test_create_wishlist(self):
         """It should save a new empty wishlist."""
         data = {"name": "Birthday", "customer_id": 123}
 
-        response = self.client.post("/wishlists", json=data)
+        response = self.client.post("/api/wishlists", json=data)
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertTrue(response.is_json)
@@ -118,7 +157,7 @@ class TestWishlistService(TestCase):
         self.assertEqual(wishlist["items"], [])
         self.assertEqual(
             response.headers["Location"],
-            f"http://localhost/wishlists/{wishlist['id']}",
+            f"http://localhost/api/wishlists/{wishlist['id']}",
         )
 
         db.session.expire_all()
@@ -133,7 +172,7 @@ class TestWishlistService(TestCase):
         """It should accept an explicitly empty item list."""
         data = {"name": "Birthday", "customer_id": 123, "items": []}
 
-        response = self.client.post("/wishlists", json=data)
+        response = self.client.post("/api/wishlists", json=data)
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.get_json()["items"], [])
@@ -144,8 +183,8 @@ class TestWishlistService(TestCase):
         """It should allow a customer to create wishlists with the same name."""
         data = {"name": "Birthday", "customer_id": 123}
 
-        first = self.client.post("/wishlists", json=data)
-        second = self.client.post("/wishlists", json=data)
+        first = self.client.post("/api/wishlists", json=data)
+        second = self.client.post("/api/wishlists", json=data)
 
         self.assertEqual(first.status_code, status.HTTP_201_CREATED)
         self.assertEqual(second.status_code, status.HTTP_201_CREATED)
@@ -156,7 +195,7 @@ class TestWishlistService(TestCase):
         """It should use a database-generated ID."""
         data = {"id": -1, "name": "Birthday", "customer_id": 123}
 
-        response = self.client.post("/wishlists", json=data)
+        response = self.client.post("/api/wishlists", json=data)
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertGreater(response.get_json()["id"], 0)
@@ -164,7 +203,7 @@ class TestWishlistService(TestCase):
 
     def test_create_wishlist_missing_name(self):
         """It should reject a wishlist without a name."""
-        response = self.client.post("/wishlists", json={"customer_id": 123})
+        response = self.client.post("/api/wishlists", json={"customer_id": 123})
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(response.is_json)
@@ -176,7 +215,7 @@ class TestWishlistService(TestCase):
         for name in ("", " \t\n", 123, None):
             with self.subTest(name=name):
                 response = self.client.post(
-                    "/wishlists", json={"name": name, "customer_id": 123}
+                    "/api/wishlists", json={"name": name, "customer_id": 123}
                 )
 
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -187,13 +226,13 @@ class TestWishlistService(TestCase):
     def test_create_wishlist_name_length(self):
         """It should accept a 63 character name and reject a 64 character one."""
         response = self.client.post(
-            "/wishlists", json={"name": "x" * 63, "customer_id": 123}
+            "/api/wishlists", json={"name": "x" * 63, "customer_id": 123}
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.get_json()["name"], "x" * 63)
 
         response = self.client.post(
-            "/wishlists", json={"name": "x" * 64, "customer_id": 123}
+            "/api/wishlists", json={"name": "x" * 64, "customer_id": 123}
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(response.is_json)
@@ -202,7 +241,7 @@ class TestWishlistService(TestCase):
 
     def test_create_wishlist_missing_customer_id(self):
         """It should reject a wishlist without a customer ID."""
-        response = self.client.post("/wishlists", json={"name": "Birthday"})
+        response = self.client.post("/api/wishlists", json={"name": "Birthday"})
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(response.is_json)
@@ -212,7 +251,7 @@ class TestWishlistService(TestCase):
     def test_create_wishlist_invalid_customer_id(self):
         """It should reject a customer ID that is not an integer."""
         response = self.client.post(
-            "/wishlists", json={"name": "Birthday", "customer_id": "abc"}
+            "/api/wishlists", json={"name": "Birthday", "customer_id": "abc"}
         )
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -223,7 +262,7 @@ class TestWishlistService(TestCase):
     def test_create_wishlist_unsupported_media_type(self):
         """It should reject plain text without saving a wishlist."""
         response = self.client.post(
-            "/wishlists", data="not json", content_type="text/plain"
+            "/api/wishlists", data="not json", content_type="text/plain"
         )
 
         self.assertEqual(response.status_code, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
@@ -235,7 +274,7 @@ class TestWishlistService(TestCase):
         """It should reject items when creating a wishlist."""
         data = {"name": "Birthday", "customer_id": 123, "items": [{"product_id": 1}]}
 
-        response = self.client.post("/wishlists", json=data)
+        response = self.client.post("/api/wishlists", json=data)
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(response.is_json)
@@ -249,7 +288,7 @@ class TestWishlistService(TestCase):
         wishlist = WishlistFactory()
         item = ItemFactory(wishlist=wishlist)
         wishlist.create()
-        resp = self.client.get(f"/wishlists/{wishlist.id}")
+        resp = self.client.get(f"/api/wishlists/{wishlist.id}")
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         data = resp.get_json()
         self.assertEqual(data["id"], wishlist.id)
@@ -260,7 +299,7 @@ class TestWishlistService(TestCase):
 
     def test_get_wishlist_not_found(self):
         """It should not Read a Wishlist that does not exist"""
-        resp = self.client.get("/wishlists/0")
+        resp = self.client.get("/api/wishlists/0")
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
         data = resp.get_json()
         self.assertIn("was not found", data["message"])
@@ -272,13 +311,13 @@ class TestWishlistService(TestCase):
         wishlist = WishlistFactory(name="Birthdays")
         wishlist.create()
         new_data = {"name": "2026 Birthday Wishlist", "customer_id": 123}
-        resp = self.client.put(f"/wishlists/{wishlist.id}", json=new_data)
+        resp = self.client.put(f"/api/wishlists/{wishlist.id}", json=new_data)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         data = resp.get_json()
         self.assertEqual(data["id"], wishlist.id)
         self.assertEqual(data["name"], "2026 Birthday Wishlist")
         self.assertEqual(data["customer_id"], 123)
-        resp = self.client.get(f"/wishlists/{wishlist.id}")
+        resp = self.client.get(f"/api/wishlists/{wishlist.id}")
         self.assertEqual(resp.get_json()["name"], "2026 Birthday Wishlist")
 
     def test_update_wishlist_keeps_url_id(self):
@@ -286,7 +325,7 @@ class TestWishlistService(TestCase):
         wishlist = WishlistFactory()
         wishlist.create()
         new_data = {"id": wishlist.id + 1000, "name": "renamed", "customer_id": 1}
-        resp = self.client.put(f"/wishlists/{wishlist.id}", json=new_data)
+        resp = self.client.put(f"/api/wishlists/{wishlist.id}", json=new_data)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.get_json()["id"], wishlist.id)
 
@@ -297,7 +336,7 @@ class TestWishlistService(TestCase):
         wishlist.create()
         new_data = wishlist.serialize()
         new_data["name"] = "renamed"
-        resp = self.client.put(f"/wishlists/{wishlist.id}", json=new_data)
+        resp = self.client.put(f"/api/wishlists/{wishlist.id}", json=new_data)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         data = resp.get_json()
         self.assertEqual(data["name"], "renamed")
@@ -306,14 +345,14 @@ class TestWishlistService(TestCase):
     def test_update_wishlist_not_found(self):
         """It should not Update a Wishlist that does not exist"""
         new_data = {"name": "nothing", "customer_id": 1}
-        resp = self.client.put("/wishlists/0", json=new_data)
+        resp = self.client.put("/api/wishlists/0", json=new_data)
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_update_wishlist_missing_name(self):
         """It should not Update a Wishlist without a name"""
         wishlist = WishlistFactory()
         wishlist.create()
-        resp = self.client.put(f"/wishlists/{wishlist.id}", json={"customer_id": 1})
+        resp = self.client.put(f"/api/wishlists/{wishlist.id}", json={"customer_id": 1})
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_update_wishlist_bad_customer_id(self):
@@ -321,14 +360,14 @@ class TestWishlistService(TestCase):
         wishlist = WishlistFactory()
         wishlist.create()
         new_data = {"name": "renamed", "customer_id": "abc"}
-        resp = self.client.put(f"/wishlists/{wishlist.id}", json=new_data)
+        resp = self.client.put(f"/api/wishlists/{wishlist.id}", json=new_data)
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_update_wishlist_name_length(self):
         """It should accept a 63 character name and reject a 64 character one."""
         wishlist = WishlistFactory(name="Birthday")
         wishlist.create()
-        url = f"/wishlists/{wishlist.id}"
+        url = f"/api/wishlists/{wishlist.id}"
 
         resp = self.client.put(url, json={"name": "x" * 64, "customer_id": 1})
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
@@ -343,7 +382,7 @@ class TestWishlistService(TestCase):
         """It should not Update a Wishlist when the body is not an object"""
         wishlist = WishlistFactory()
         wishlist.create()
-        resp = self.client.put(f"/wishlists/{wishlist.id}", json=["renamed", 1])
+        resp = self.client.put(f"/api/wishlists/{wishlist.id}", json=["renamed", 1])
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_update_wishlist_unsupported_media_type(self):
@@ -351,7 +390,7 @@ class TestWishlistService(TestCase):
         wishlist = WishlistFactory()
         wishlist.create()
         resp = self.client.put(
-            f"/wishlists/{wishlist.id}", data="hello", content_type="text/plain"
+            f"/api/wishlists/{wishlist.id}", data="hello", content_type="text/plain"
         )
         self.assertEqual(resp.status_code, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
 
@@ -364,7 +403,7 @@ class TestWishlistService(TestCase):
         wishlist_id = wishlist.id
         other_id = other.id
 
-        resp = self.client.delete(f"/wishlists/{wishlist_id}")
+        resp = self.client.delete(f"/api/wishlists/{wishlist_id}")
 
         self.assertEqual(resp.status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(resp.data, b"")
@@ -376,7 +415,7 @@ class TestWishlistService(TestCase):
         """It should return no content when the wishlist does not exist"""
         self.assertIsNone(Wishlist.find(1))
 
-        resp = self.client.delete("/wishlists/1")
+        resp = self.client.delete("/api/wishlists/1")
 
         self.assertEqual(resp.status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(resp.data, b"")
@@ -387,7 +426,7 @@ class TestWishlistService(TestCase):
         for wishlist in wishlists:
             wishlist.create()
 
-        resp = self.client.get("/wishlists")
+        resp = self.client.get("/api/wishlists")
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.mimetype, "application/json")
@@ -402,17 +441,17 @@ class TestWishlistService(TestCase):
             wishlist = WishlistFactory()
             wishlist.create()
             ids.append(wishlist.id)
-        resp = self.client.put(f"/wishlists/{ids[0]}", json={"name": "Updated name", "customer_id": 1})
+        resp = self.client.put(f"/api/wishlists/{ids[0]}", json={"name": "Updated name", "customer_id": 1})
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
 
-        resp = self.client.get("/wishlists")
+        resp = self.client.get("/api/wishlists")
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual([wishlist["id"] for wishlist in resp.get_json()], ids)
 
     def test_list_wishlists_empty(self):
         """It should return an empty JSON array when no wishlists exist"""
-        resp = self.client.get("/wishlists")
+        resp = self.client.get("/api/wishlists")
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.mimetype, "application/json")
@@ -425,7 +464,7 @@ class TestWishlistService(TestCase):
         for wishlist in mine + [other]:
             wishlist.create()
 
-        resp = self.client.get("/wishlists", query_string={"customer_id": 1})
+        resp = self.client.get("/api/wishlists", query_string={"customer_id": 1})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertCountEqual(resp.get_json(), [wishlist.serialize() for wishlist in mine])
@@ -434,7 +473,7 @@ class TestWishlistService(TestCase):
         """It should return an empty list when the customer has no wishlists"""
         WishlistFactory(customer_id=1).create()
 
-        resp = self.client.get("/wishlists", query_string={"customer_id": 99})
+        resp = self.client.get("/api/wishlists", query_string={"customer_id": 99})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.get_json(), [])
@@ -445,7 +484,7 @@ class TestWishlistService(TestCase):
         WishlistFactory(name="Birthday", customer_id=2).create()
         WishlistFactory(name="Holiday", customer_id=1).create()
 
-        resp = self.client.get("/wishlists", query_string={"name": "Birthday"})
+        resp = self.client.get("/api/wishlists", query_string={"name": "Birthday"})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         data = resp.get_json()
@@ -459,7 +498,7 @@ class TestWishlistService(TestCase):
         WishlistFactory(name="Holiday", customer_id=1).create()
         WishlistFactory(name="Birthday", customer_id=2).create()
 
-        resp = self.client.get("/wishlists", query_string={"customer_id": 1, "name": "Birthday"})
+        resp = self.client.get("/api/wishlists", query_string={"customer_id": 1, "name": "Birthday"})
 
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         data = resp.get_json()
@@ -470,7 +509,7 @@ class TestWishlistService(TestCase):
     def test_query_wishlists_bad_customer_id(self):
         """It should return a JSON 400 when customer_id is not an integer"""
         for bad_value in ["abc", "1.5", ""]:
-            resp = self.client.get("/wishlists", query_string={"customer_id": bad_value})
+            resp = self.client.get("/api/wishlists", query_string={"customer_id": bad_value})
 
             self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
             self.assertEqual(resp.mimetype, "application/json")
@@ -480,26 +519,26 @@ class TestWishlistService(TestCase):
     def test_get_wishlist_id_out_of_range(self):
         """It should return 404, not 500, for an out of range id"""
         for big_id in [TOO_BIG, 99999999999999999999]:
-            resp = self.client.get(f"/wishlists/{big_id}")
+            resp = self.client.get(f"/api/wishlists/{big_id}")
             self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
             self.assertIn("was not found", resp.get_json()["message"])
 
     def test_update_wishlist_id_out_of_range(self):
         """It should return 404, not 500, when updating an out of range id"""
         new_data = {"name": "nothing", "customer_id": 1}
-        resp = self.client.put(f"/wishlists/{TOO_BIG}", json=new_data)
+        resp = self.client.put(f"/api/wishlists/{TOO_BIG}", json=new_data)
         self.assertEqual(resp.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_delete_wishlist_id_out_of_range(self):
         """It should return no content, not 500, for an out of range id"""
-        resp = self.client.delete(f"/wishlists/{TOO_BIG}")
+        resp = self.client.delete(f"/api/wishlists/{TOO_BIG}")
         self.assertEqual(resp.status_code, status.HTTP_204_NO_CONTENT)
         self.assertEqual(resp.data, b"")
 
     def test_create_wishlist_customer_id_out_of_range(self):
         """It should reject an out of range customer ID with a clear message."""
         data = {"name": "Birthday", "customer_id": TOO_BIG}
-        resp = self.client.post("/wishlists", json=data)
+        resp = self.client.post("/api/wishlists", json=data)
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         message = resp.get_json()["message"]
         self.assertEqual(message, "Invalid Wishlist: customer_id is out of range")
@@ -509,7 +548,7 @@ class TestWishlistService(TestCase):
         """It should not Update a Wishlist with an out of range customer_id"""
         wishlist = WishlistFactory(customer_id=1)
         wishlist.create()
-        url = f"/wishlists/{wishlist.id}"
+        url = f"/api/wishlists/{wishlist.id}"
         data = {"name": "renamed", "customer_id": TOO_BIG}
         resp = self.client.put(url, json=data)
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
@@ -521,21 +560,21 @@ class TestWishlistService(TestCase):
         """It should return an empty list for an out of range customer_id"""
         WishlistFactory(customer_id=1).create()
         for big_id in [TOO_BIG, 99999999999999999999]:
-            resp = self.client.get("/wishlists", query_string={"customer_id": big_id})
+            resp = self.client.get("/api/wishlists", query_string={"customer_id": big_id})
             self.assertEqual(resp.status_code, status.HTTP_200_OK)
             self.assertEqual(resp.get_json(), [])
 
     def test_query_wishlists_name_with_nul_character(self):
         """It should return an empty list for a name that can never be saved"""
         WishlistFactory(name="Birthday").create()
-        resp = self.client.get("/wishlists", query_string={"name": "Birth\x00day"})
+        resp = self.client.get("/api/wishlists", query_string={"name": "Birth\x00day"})
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.get_json(), [])
 
     def test_create_wishlist_database_error_hides_the_details(self):
         """It should not show the database's own error when it refuses a value."""
         data = {"name": "Birth\x00day", "customer_id": 123}
-        resp = self.client.post("/wishlists", json=data)
+        resp = self.client.post("/api/wishlists", json=data)
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(resp.get_json()["message"], "The record could not be saved")
         self.assertEqual(len(Wishlist.all()), 0)

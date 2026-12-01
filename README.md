@@ -65,6 +65,25 @@ If `make push` cannot find `cluster-registry`, the development container has los
 sudo bash -c "echo '127.0.0.1    cluster-registry' >> /etc/hosts"
 ```
 
+## Deploying to OpenShift
+
+Each teammate deploys to their own OpenShift project. Log in first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. Check that you are in your project:
+
+```bash
+oc whoami
+oc project -q    # should print <your-username>-dev
+```
+
+PostgreSQL is deployed by hand, not by the pipeline, using the same manifests as the local cluster:
+
+```bash
+oc apply -f k8s/postgres
+oc get pods      # wait until postgres-0 is 1/1 Running
+oc exec postgres-0 -- psql -U postgres -c '\l'    # lists the wishlists database
+```
+
+The pipeline's deploy task expects PostgreSQL to be running already, because the service waits for the database before it starts.
+
 ## CD Pipeline
 
 The `.tekton/` folder holds the Tekton pipeline that will deliver every change on `master` to OpenShift. For now `cd-pipeline` has one task, `git-clone`, which clones this repository into the shared workspace. Each pipeline story adds the next task: lint, unit tests, build, deploy and BDD tests.

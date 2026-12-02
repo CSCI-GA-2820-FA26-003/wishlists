@@ -95,8 +95,9 @@ The `.tekton/` folder holds the Tekton pipeline that delivers every change on `m
 | `pytest-env` | `git-clone` | Runs the unit tests against the Postgres in the project |
 | `buildah` | `pylint`, `pytest-env` | Builds the image from `Dockerfile` and pushes it as `IMAGE_NAME` |
 | `deploy-image` | `buildah` | Sets the `k8s/deployment.yaml` image to `IMAGE_NAME`, applies the Deployment and Service, and waits up to 5 minutes for the rollout |
+| `behave` | `deploy-image` | Runs the BDD scenarios against the deployed admin page |
 
-If the new pods do not become ready in time, `deploy-image` fails and so does the run. BDD tests are the next pipeline story.
+If the new pods do not become ready in time, `deploy-image` fails and so does the run. A failed BDD scenario also fails the run.
 
 | File | Creates |
 | --- | --- |
@@ -110,6 +111,7 @@ If the new pods do not become ready in time, `deploy-image` fails and so does th
 | `GIT_REF` | `master` | Branch, tag or commit to clone |
 | `APP_NAME` | `wishlists` | Name of the application |
 | `IMAGE_NAME` | `image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/wishlists:latest` | Image to build and deploy |
+| `BASE_URL` | | Route URL for the BDD scenarios |
 
 Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`.
 
@@ -134,6 +136,7 @@ Start a run with the `pipeline-pvc` workspace and follow its log:
 tkn pipeline start cd-pipeline \
   --workspace name=pipeline-workspace,claimName=pipeline-pvc \
   --param IMAGE_NAME=image-registry.openshift-image-registry.svc:5000/$(oc project -q)/wishlists:$(git rev-parse --short origin/master) \
+  --param BASE_URL="https://$(oc get route wishlists -o jsonpath='{.spec.host}')" \
   --use-param-defaults \
   --showlog
 ```

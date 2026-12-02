@@ -1,7 +1,4 @@
-##################################################
-# Create production image
-##################################################
-FROM python:3.12-slim
+FROM quay.io/rofrano/python:3.12-slim
 
 # Set up the Python production environment
 WORKDIR /app

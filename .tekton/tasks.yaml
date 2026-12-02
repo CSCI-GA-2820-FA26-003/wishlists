@@ -197,7 +197,8 @@ spec:
           oc apply -f $(inputs.params.manifest-dir)/service.yaml
 
           echo "************************************************************"
-          sleep 3
+          echo "Waiting for the rollout to finish..."
+          oc rollout status deployment/wishlists --timeout=300s
           echo "Pods:"
           oc get pods
           echo ""

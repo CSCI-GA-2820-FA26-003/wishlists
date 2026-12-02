@@ -111,7 +111,7 @@ If the new pods do not become ready in time, `deploy-image` fails and so does th
 | `GIT_REF` | `master` | Branch, tag or commit to clone |
 | `APP_NAME` | `wishlists` | Name of the application |
 | `IMAGE_NAME` | `image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/wishlists:latest` | Image to build and deploy |
-| `BASE_URL` | | Route URL for the BDD scenarios |
+| `BASE_URL` | `https://wishlists-sq2335-dev.apps.rm3.7wse.p1.openshiftapps.com` | Route URL for the BDD scenarios |
 
 Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`.
 

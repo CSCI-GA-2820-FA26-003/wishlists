@@ -27,6 +27,7 @@ spec:
     - name: BASE_URL
       description: The Route URL of the deployed wishlists service
       type: string
+      default: https://wishlists-sq2335-dev.apps.rm3.7wse.p1.openshiftapps.com
   workspaces:
     - name: pipeline-workspace
       description: Holds the cloned repository for the tasks that follow

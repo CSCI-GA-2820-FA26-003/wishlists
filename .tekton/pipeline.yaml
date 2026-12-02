@@ -71,3 +71,22 @@ spec:
       workspaces:
         - name: source
           workspace: pipeline-workspace
+    - name: buildah
+      runAfter:
+        - pylint
+        - pytest-env
+      taskRef:
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: namespace
+            value: openshift-pipelines
+          - name: name
+            value: buildah
+      params:
+        - name: IMAGE
+          value: $(params.IMAGE_NAME)
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace

@@ -7,6 +7,8 @@ Wishlist service for NYU CSCI-GA.2820-003, DevOps and Agile Methodologies. Custo
 
 Built with Flask, SQLAlchemy, and PostgreSQL.
 
+The team deployment runs on OpenShift at https://wishlists-sq2335-dev.apps.rm3.7wse.p1.openshiftapps.com, with the API documentation at https://wishlists-sq2335-dev.apps.rm3.7wse.p1.openshiftapps.com/apidocs/.
+
 ## Local Setup
 
 You will need Git, Docker Desktop, and VS Code with the Dev Containers extension.
@@ -113,11 +115,11 @@ If the new pods do not become ready in time, `deploy-image` fails and so does th
 
 Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`.
 
-The pipeline needs Postgres and its `postgres-creds` Secret, so deploy them first if `oc get pods` does not list `postgres-0` (see [Deploying to OpenShift](#deploying-to-openshift)). Create the Route once to reach the service from outside the cluster. `--port` is needed because the `wishlists` Service only exists after the first run:
+The pipeline needs Postgres and its `postgres-creds` Secret, so deploy them first if `oc get pods` does not list `postgres-0` (see [Deploying to OpenShift](#deploying-to-openshift)). Create the Route once to reach the service from outside the cluster. `--port` is needed because the `wishlists` Service only exists after the first run, and `--insecure-policy=Redirect` sends `http://` requests to `https://`:
 
 ```bash
 oc apply -f k8s/postgres
-oc create route edge wishlists --service=wishlists --port=8080
+oc create route edge wishlists --service=wishlists --port=8080 --insecure-policy=Redirect
 ```
 
 Then create the pipeline resources in the project:
@@ -148,6 +150,29 @@ curl -s https://$(oc get route wishlists -o jsonpath='{.spec.host}')/health
 ```
 
 The image should be the `IMAGE_NAME` of the run, and the health check should return `{"status":"OK"}`.
+
+## Deploying from GitHub
+
+Every push to `master`, such as a merged pull request, starts `cd-pipeline` on the team's OpenShift project, so each change is tested and deployed without anyone starting a run by hand.
+
+| File | Creates |
+| --- | --- |
+| `.tekton/events/event_listener.yaml` | `cd-listener`, the EventListener that receives the GitHub webhook |
+| `.tekton/events/trigger.yaml` | `cd-trigger`, which passes on only pushes to `master` |
+| `.tekton/events/trigger_binding.yaml` | `cd-binding`, which reads the repository URL, its name and the pushed commit from the webhook |
+| `.tekton/events/trigger_template.yaml` | `cd-template`, which starts a PipelineRun of `cd-pipeline` that clones the pushed commit and tags the image with its SHA |
+
+The cluster owner sets this up once, after the pipeline and the `wishlists` Route:
+
+```bash
+oc apply -f .tekton/events/
+oc create route edge cd-pipeline --service=el-cd-listener --port=8080
+echo "https://$(oc get route cd-pipeline -o jsonpath='{.spec.host}')"
+```
+
+The printed URL is the Payload URL of the repository's webhook (**Settings**, **Webhooks**), with content type `application/json` and only the push event. Adding a webhook needs Admin rights on the repository.
+
+The runs share the `pipeline-pvc` workspace, so merge one pull request at a time and let its run finish before merging the next. `tkn pipelinerun list` shows the runs the webhook started.
 
 ## Tests and Code Checks
 
@@ -386,7 +411,7 @@ A number too large for the database's 32-bit integer columns is not a server err
 | `.devcontainer/` | Development container and PostgreSQL configuration |
 | `Dockerfile` | Production image for the service |
 | `k8s/` | Kubernetes manifests for the service, with PostgreSQL in `k8s/postgres/` |
-| `.tekton/` | Tekton CD pipeline for OpenShift, its custom tasks and the workspace claim |
+| `.tekton/` | Tekton CD pipeline for OpenShift, its custom tasks, the workspace claim, and the GitHub trigger in `.tekton/events/` |
 | `Makefile` | Development commands |
 
 ## License

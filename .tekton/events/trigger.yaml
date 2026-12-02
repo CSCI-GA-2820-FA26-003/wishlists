@@ -1,0 +1,17 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: Trigger
+metadata:
+  name: cd-trigger
+spec:
+  serviceAccountName: pipeline
+  interceptors:
+    # GitHub sends a push event for every branch; only a push to master starts a run
+    - ref:
+        name: cel
+      params:
+        - name: filter
+          value: "body.ref == 'refs/heads/master'"
+  bindings:
+    - ref: cd-binding
+  template:
+    ref: cd-template

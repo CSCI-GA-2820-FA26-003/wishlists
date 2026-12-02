@@ -48,6 +48,15 @@ spec:
       workspaces:
         - name: output
           workspace: pipeline-workspace
+    - name: pytest-env
+      taskRef:
+        kind: Task
+        name: pytest-env
+      runAfter:
+        - git-clone
+      workspaces:
+        - name: source
+          workspace: pipeline-workspace
     - name: pylint
       taskRef:
         name: pylint

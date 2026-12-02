@@ -41,7 +41,7 @@ def load_wishlists(context):
     """Delete all Wishlists and load new ones"""
 
     # Get a list of all the wishlists
-    rest_endpoint = f"{context.base_url}/wishlists"
+    rest_endpoint = f"{context.base_url}/api/wishlists"
     context.resp = requests.get(rest_endpoint, timeout=WAIT_TIMEOUT)
     expect(context.resp.status_code).equal_to(HTTP_200_OK)
     # and delete them one by one (their items are deleted with them)
@@ -76,7 +76,7 @@ def load_items(context):
         wishlist_id = context.wishlist_ids[row["wishlist"]]
         payload = {"product_id": int(row["product_id"]), "note": row["note"]}
         response = requests.post(
-            f"{context.base_url}/wishlists/{wishlist_id}/items",
+            f"{context.base_url}/api/wishlists/{wishlist_id}/items",
             json=payload,
             timeout=WAIT_TIMEOUT,
         )

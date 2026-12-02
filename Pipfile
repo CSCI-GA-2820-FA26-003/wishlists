@@ -5,6 +5,7 @@ name = "pypi"
 
 [packages]
 flask = "==3.1.3"
+flask-restx = "==1.3.0"
 flask-sqlalchemy = "==3.1.1"
 psycopg = {extras = ["binary"], version = "==3.3.2"}
 retry2 = "==0.9.5"
@@ -31,7 +32,7 @@ httpie = "~=3.2.4"
 # Behavior-Driven Development
 behave = "~=1.3.3"
 selenium = "==4.16.0"  # newer versions like 4.41.0 do not work
-requests = "~=2.32.5"
+requests = "~=2.33.0"
 compare3 = "~=1.0.4"
 
 [requires]

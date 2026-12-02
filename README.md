@@ -86,7 +86,17 @@ The pipeline's deploy task expects PostgreSQL to be running already, because the
 
 ## CD Pipeline
 
-The `.tekton/` folder holds the Tekton pipeline that will deliver every change on `master` to OpenShift. For now `cd-pipeline` has one task, `git-clone`, which clones this repository into the shared workspace. Each pipeline story adds the next task: lint, unit tests, build, deploy and BDD tests.
+The `.tekton/` folder holds the Tekton pipeline that delivers every change on `master` to OpenShift. `cd-pipeline` runs these tasks in the shared workspace:
+
+| Task | Runs after | What it does |
+| --- | --- | --- |
+| `git-clone` | | Clones this repository |
+| `pylint` | `git-clone` | Lints `service/` |
+| `pytest-env` | `git-clone` | Runs the unit tests against the Postgres in the project |
+| `buildah` | `pylint`, `pytest-env` | Builds the image from `Dockerfile` and pushes it as `IMAGE_NAME` |
+| `deploy-image` | `buildah` | Sets the `k8s/deployment.yaml` image to `IMAGE_NAME`, applies the Deployment and Service, and waits up to 5 minutes for the rollout |
+
+If the new pods do not become ready in time, `deploy-image` fails and so does the run. BDD tests are the next pipeline story.
 
 | File | Creates |
 | --- | --- |
@@ -101,7 +111,16 @@ The `.tekton/` folder holds the Tekton pipeline that will deliver every change o
 | `APP_NAME` | `wishlists` | Name of the application |
 | `IMAGE_NAME` | `image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/wishlists:latest` | Image to build and deploy |
 
-Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`. Then create everything in the project:
+Log in to OpenShift first: in the web console, open the menu under your user name, choose **Copy login command**, and run the `oc login` command it shows. If it answers `Using project ""`, select your project with `oc project <your-username>-dev`.
+
+The pipeline needs Postgres and its `postgres-creds` Secret, so deploy them first if `oc get pods` does not list `postgres-0` (see [Deploying to OpenShift](#deploying-to-openshift)). Create the Route once to reach the service from outside the cluster. `--port` is needed because the `wishlists` Service only exists after the first run:
+
+```bash
+oc apply -f k8s/postgres
+oc create route edge wishlists --service=wishlists --port=8080
+```
+
+Then create the pipeline resources in the project:
 
 ```bash
 oc apply -f .tekton/workspace.yaml
@@ -120,6 +139,15 @@ tkn pipeline start cd-pipeline \
 ```
 
 Pass `IMAGE_NAME` with a new tag on every manual run, such as the short commit SHA above. A Deployment only rolls out when its image reference changes, so a second run with the default `latest` tag would build a new image and deploy nothing. `tkn pipelinerun list` shows past runs, and `tkn pipelinerun logs --last` shows the log of the latest one.
+
+After a run, check the deployed image and the service:
+
+```bash
+oc get deployment wishlists -o jsonpath='{.spec.template.spec.containers[0].image}'; echo
+curl -s https://$(oc get route wishlists -o jsonpath='{.spec.host}')/health
+```
+
+The image should be the `IMAGE_NAME` of the run, and the health check should return `{"status":"OK"}`.
 
 ## Tests and Code Checks
 

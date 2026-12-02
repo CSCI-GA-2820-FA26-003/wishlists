@@ -173,6 +173,8 @@ Name to match that name exactly. A search with no match shows an empty table.
 
 ## API
 
+Open [Swagger UI at /apidocs/](http://localhost:8080/apidocs/) to explore the API and try its operations.
+
 Every response with a body is JSON; successful `DELETE` requests return `204 No Content` with an empty body. `POST` and `PUT` requests must send `Content-Type: application/json`.
 
 | Method | Path | Purpose | Success |

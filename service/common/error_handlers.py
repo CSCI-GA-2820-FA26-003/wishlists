@@ -16,20 +16,23 @@
 """
 Module: error_handlers
 
-Every handler is registered twice: with Flask for the plain routes, and
-with Flask-RESTX for the routes under /api. A request to either one gets
-the same JSON for the same error.
+Every error is returned as JSON with the same three fields, never as HTML:
+{"status": 404, "error": "Not Found", "message": "..."}
+
+Flask-RESTX answers the errors of the routes under /api and Flask answers
+the others, such as /, /health and unknown URLs. Each handler below is
+registered with both, so the format is the same everywhere.
 """
 from flask import current_app as app  # Import Flask application
-from werkzeug.exceptions import (
-    BadRequest,
-    MethodNotAllowed,
-    NotFound,
-    UnsupportedMediaType,
-)
+from werkzeug.exceptions import HTTPException
 from service.models import DataValidationError
 from service.routes import api
 from . import status
+
+
+def error_response(code, error, message, headers=None):
+    """Builds the JSON body, status code and headers of an error"""
+    return {"status": code, "error": error, "message": message}, code, headers or {}
 
 
 ######################################################################
@@ -38,74 +41,37 @@ from . import status
 @api.errorhandler(DataValidationError)
 @app.errorhandler(DataValidationError)
 def request_validation_error(error):
-    """Handles Value Errors from bad data"""
-    return bad_request(error)
-
-
-@api.errorhandler(BadRequest)
-@app.errorhandler(status.HTTP_400_BAD_REQUEST)
-def bad_request(error):
-    """Handles bad requests with 400_BAD_REQUEST"""
+    """Handles bad data that the models reject with 400_BAD_REQUEST"""
     message = str(error)
     app.logger.warning(message)
-    return {
-        "status": status.HTTP_400_BAD_REQUEST,
-        "error": "Bad Request",
-        "message": message,
-    }, status.HTTP_400_BAD_REQUEST
+    return error_response(status.HTTP_400_BAD_REQUEST, "Bad Request", message)
 
 
-@api.errorhandler(NotFound)
-@app.errorhandler(status.HTTP_404_NOT_FOUND)
-def not_found(error):
-    """Handles resources not found with 404_NOT_FOUND"""
+@api.errorhandler(HTTPException)
+@app.errorhandler(HTTPException)
+def http_error(error):
+    """Handles every HTTP error: 400, 404, 405, 415 and any other one"""
+    if error.code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
+        return internal_server_error(error)
     message = str(error)
-    app.logger.warning(message)
-    return {
-        "status": status.HTTP_404_NOT_FOUND,
-        "error": "Not Found",
-        "message": message,
-    }, status.HTTP_404_NOT_FOUND
-
-
-@api.errorhandler(MethodNotAllowed)
-@app.errorhandler(status.HTTP_405_METHOD_NOT_ALLOWED)
-def method_not_supported(error):
-    """Handles unsupported HTTP methods with 405_METHOD_NOT_SUPPORTED"""
-    message = str(error)
-    app.logger.warning(message)
+    app.logger.warning("%s: %s", error.code, message)
     headers = {}
     valid_methods = getattr(error, "valid_methods", None)
     if valid_methods:
+        # A 405 tells the client which methods the URL does support
         headers["Allow"] = ", ".join(valid_methods)
-    return {
-        "status": status.HTTP_405_METHOD_NOT_ALLOWED,
-        "error": "Method not Allowed",
-        "message": message,
-    }, status.HTTP_405_METHOD_NOT_ALLOWED, headers
-
-
-@api.errorhandler(UnsupportedMediaType)
-@app.errorhandler(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
-def mediatype_not_supported(error):
-    """Handles unsupported media requests with 415_UNSUPPORTED_MEDIA_TYPE"""
-    message = str(error)
-    app.logger.warning(message)
-    return {
-        "status": status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        "error": "Unsupported media type",
-        "message": message,
-    }, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+    return error_response(error.code, error.name, message, headers)
 
 
 @api.errorhandler
 @app.errorhandler(status.HTTP_500_INTERNAL_SERVER_ERROR)
 def internal_server_error(error):
-    """Handles unexpected server error with 500_SERVER_ERROR"""
+    """Handles unexpected server errors with 500_SERVER_ERROR"""
     # The real cause is only logged; clients must never see internal details
-    app.logger.error(str(getattr(error, "original_exception", None) or error))
-    return {
-        "status": status.HTTP_500_INTERNAL_SERVER_ERROR,
-        "error": "Internal Server Error",
-        "message": "Something went wrong",
-    }, status.HTTP_500_INTERNAL_SERVER_ERROR
+    cause = getattr(error, "original_exception", None) or error
+    app.logger.error("Internal server error: %r", cause)
+    return error_response(
+        status.HTTP_500_INTERNAL_SERVER_ERROR,
+        "Internal Server Error",
+        "Something went wrong",
+    )

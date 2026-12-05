@@ -395,10 +395,14 @@ JSON `404` without changing the item.
 Every error is returned as JSON in this format, never as HTML:
 
 ```json
-{"error": "Not Found", "message": "Wishlist with id '7' was not found.", "status": 404}
+{"error": "Not Found", "message": "404 Not Found: Wishlist with id '7' was not found.", "status": 404}
 ```
 
+`error` is the standard name of the status code, such as `Bad Request`, `Not Found`, `Method Not Allowed` or `Unsupported Media Type`, and `message` says what went wrong. The format is the same for the API under `/api` and for every other URL, such as `/health` or an unknown path.
+
 `405 Method Not Allowed` responses include an `Allow` header listing the supported methods. `500 Internal Server Error` responses return a generic message; details are only written to the log.
+
+Bad data is always a client error, never a `500`: a missing body, an empty body, malformed JSON, a JSON list, string or number instead of an object, a missing field or a field of the wrong type return `400`, a `Content-Type` other than `application/json` returns `415`, and a `customer_id` filter that is not an integer returns `400`.
 
 A number too large for the database's 32-bit integer columns is not a server error. Such an id in the URL is treated as a record that does not exist, such a `customer_id` filter matches nothing, and such a `customer_id` or `product_id` in a body returns `400`. When the database itself refuses a record, the `400` message is only `The record could not be saved` or `The record could not be deleted`, and the database's own error goes to the service log.
 

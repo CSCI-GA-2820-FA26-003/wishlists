@@ -328,6 +328,24 @@ class TestBadDataIsNeverA500(TestCase):
                         [status.HTTP_400_BAD_REQUEST, status.HTTP_415_UNSUPPORTED_MEDIA_TYPE],
                     )
 
+    def test_deeply_nested_json(self):
+        """It should return a JSON 400, not a 500, for JSON nested too deeply to parse"""
+        depth = 100000
+        bodies = {
+            "nested arrays": "[" * depth + "]" * depth,
+            "nested arrays in a field": '{"name": ' + "[" * depth + "]" * depth + ', "customer_id": 1}',
+        }
+        for method, url in [
+            ("post", "/api/wishlists"),
+            ("put", f"/api/wishlists/{self.wishlist_id}"),
+            ("post", f"/api/wishlists/{self.wishlist_id}/items"),
+            ("put", f"/api/wishlists/{self.wishlist_id}/items/{self.item_id}"),
+        ]:
+            for label, body in bodies.items():
+                with self.subTest(endpoint=f"{method.upper()} {url}", body=label):
+                    resp = getattr(self.client, method)(url, data=body, content_type="application/json")
+                    self.assert_json_client_error(resp, [status.HTTP_400_BAD_REQUEST])
+
     def test_customer_id_filter_not_an_integer(self):
         """It should return a JSON 400 for ?customer_id=abc"""
         for value in ["abc", "", "1.5"]:

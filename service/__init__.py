@@ -20,8 +20,20 @@ and SQL database
 """
 import sys
 from flask import Flask
+from flask.json.provider import DefaultJSONProvider
 from service import config
 from service.common import log_handlers
+
+
+class SafeJSONProvider(DefaultJSONProvider):
+    """Treats JSON that is nested too deeply to parse like any other invalid JSON"""
+
+    def loads(self, s, **kwargs):
+        try:
+            return super().loads(s, **kwargs)
+        except RecursionError as error:
+            # Flask answers a ValueError while reading the body with 400 Bad Request
+            raise ValueError("JSON is nested too deeply") from error
 
 
 ############################################################
@@ -31,6 +43,7 @@ def create_app():
     """Initialize the core application."""
     # Create Flask application
     app = Flask(__name__)
+    app.json = SafeJSONProvider(app)
     app.config.from_object(config)
 
     # Initialize Plugins

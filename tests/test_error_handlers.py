@@ -381,3 +381,19 @@ class TestBadDataIsNeverA500(TestCase):
                 self.assert_json_client_error(resp, [code])
                 if code == status.HTTP_405_METHOD_NOT_ALLOWED:
                     self.assertIn("GET", resp.headers["Allow"])
+
+    def test_wrong_method_on_a_url_flask_restx_cannot_look_up(self):
+        """It should return a JSON 405, not a 500, for a wrong method on an odd URL"""
+        too_many_digits = "9" * 5000
+        for method, url in [
+            ("put", "/api//wishlists"),
+            ("delete", "/api//wishlists"),
+            ("patch", f"/api/wishlists/{self.wishlist_id}//items"),
+            ("delete", f"/api/wishlists/{self.wishlist_id}/items//{self.item_id}/purchase"),
+            ("post", f"/api/wishlists/{too_many_digits}"),
+            ("get", f"/api/wishlists/{self.wishlist_id}/items/{too_many_digits}/purchase"),
+        ]:
+            with self.subTest(endpoint=f"{method.upper()} {url[:60]}"):
+                resp = getattr(self.client, method)(url)
+                self.assert_json_client_error(resp, [status.HTTP_405_METHOD_NOT_ALLOWED])
+                self.assertTrue(resp.headers["Allow"])

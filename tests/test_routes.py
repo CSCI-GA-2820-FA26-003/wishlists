@@ -103,6 +103,19 @@ class TestWishlistService(TestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.get_json(), {"status": "OK"})
 
+    def test_request_after_the_database_closed_its_connections(self):
+        """It should answer the first request after the database closed its connections"""
+        db.session.remove()
+        db.engine.dispose()  # start with an empty connection pool
+        with db.engine.connect() as connection:
+            pooled = connection.connection.dbapi_connection
+        # The pool now holds that one connection. Closing it underneath the
+        # pool is what a database restart does to it.
+        pooled.close()
+        resp = self.client.get("/api/wishlists")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.get_json(), [])
+
     ######################################################################
     #  A P I   P R E F I X   A N D   D O C U M E N T A T I O N
     ######################################################################

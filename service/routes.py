@@ -41,13 +41,33 @@ PUT /api/wishlists/{wishlist_id}/items/{item_id}/purchase - Marks the Item as pu
 from flask import jsonify, request, abort
 from flask import current_app as app  # Import Flask application
 from flask_restx import Api, Resource, fields
+from werkzeug.exceptions import HTTPException
 from service.models import Wishlist, Item
 from service.common import status  # HTTP Status Codes
+
+
+class WishlistApi(Api):
+    """The Flask-RESTX Api, made safe for URLs it cannot look up a second time"""
+
+    def _should_use_fr_error_handler(self):
+        """Decides whether Flask-RESTX or Flask answers a 404 or a 405
+
+        To answer a 405, Flask-RESTX matches the URL again with a method that
+        is allowed. For a URL with a doubled slash, such as /api//wishlists,
+        that second match raises a redirect instead of returning a route, and
+        the exception would leave the service as a 500. Flask answers the
+        original error in that case.
+        """
+        try:
+            return super()._should_use_fr_error_handler()
+        except HTTPException:
+            return False
+
 
 ######################################################################
 # Configure Swagger before initializing it
 ######################################################################
-api = Api(
+api = WishlistApi(
     app,
     version=app.config["VERSION"],
     title="Wishlist REST API Service",
